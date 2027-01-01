@@ -1,48 +1,49 @@
-From 83ca25badb821239f49575c80f0052e7d98d1302 Mon Sep 17 00:00:00 2001
 From: Jackie Han <jackie.han@gmail.com>
-Date: Fri, 6 Nov 2026 11:06:11 +0800
-Subject: [PATCH] luci-app-temp-status: add card view to the temperature status
+Subject: [PATCH] luci-app-temp-status: show the temperature status as cards
 
-Add a third view type, "card", next to the existing table and list
-views. Cards reuse the theme's .ifacebox classes so they look like the
-Port status cards on the overview page, with a thermometer icon, a gauge
-strip, and the limit temperature in the bottom row. The sensor name is
-shown without the _thermal suffix; the full name and the trip points are
-available as tooltips.
+Replace the table and list views of the overview block with cards. Cards
+reuse the theme's .ifacebox classes so they look like the Port status
+cards, with a thermometer icon, a gauge strip, and the limit temperature
+in the bottom row. The sensor name is shown without the _thermal suffix;
+the full name and the trip points are available as tooltips.
 
 Cards are compact (90px wide) so they stay smaller than the Port status
-cards in the Argon and Bootstrap themes alike. The bottom row, its
-tooltip and the side margins follow the Port status cards.
-
-Switch view now cycles table -> list -> card, and card is the default
-view. The button bar spacing is tightened and aligned with the section
-title.
+cards in the Argon and Bootstrap themes alike. The "Switch view" button
+is removed; "Show hidden sensors" stays.
 ---
- .../view/status/include/27_temperature.js     | 386 +++++++++++++++++-
- 1 file changed, 375 insertions(+), 11 deletions(-)
-
 diff --git a/htdocs/luci-static/resources/view/status/include/27_temperature.js b/htdocs/luci-static/resources/view/status/include/27_temperature.js
-index 56bb2f8..a9ad96e 100644
+index 56bb2f8..4fddc7d 100644
 --- a/htdocs/luci-static/resources/view/status/include/27_temperature.js
 +++ b/htdocs/luci-static/resources/view/status/include/27_temperature.js
-@@ -16,6 +16,28 @@ document.head.append(E('style', {'type': 'text/css'},
- 	--app-temp-status-hot-color: #8d7000;
- 	--app-temp-status-overheat-color: #a93734;
- }
-+:root {
+@@ -5,95 +5,195 @@
+ document.head.append(E('style', {'type': 'text/css'},
+ `
+ :root {
+-	--app-temp-status-font-color: #2e2e2e;
+-	--app-temp-status-border-color: var(--border-color-medium, #d4d4d4);
+-	--app-temp-status-hot-color: #fff7e2;
+-	--app-temp-status-overheat-color: #ffe9e8;
 +	/* light: same colors as the zone strips of the Port status cards (Argon variables, with fallbacks) */
 +	--app-temp-status-ok: rgb(var(--zone-positive-rgb, 144, 240, 144));
 +	--app-temp-status-warn: rgb(240, 208, 144);
 +	--app-temp-status-crit: rgb(var(--zone-negative-rgb, 240, 144, 144));
 +	--app-temp-status-crit-text: var(--zone-label-color, #333);
-+}
+ }
+-:root[data-darkmode="true"] {
+-	--app-temp-status-font-color: #fff;
+-	--app-temp-status-border-color: var(--border-color-medium, #444);
+-	--app-temp-status-hot-color: #8d7000;
+-	--app-temp-status-overheat-color: #a93734;
 +/* dark: Argon's zone colors are too dim for a thermometer / gauge, use brighter tones */
 +:root[data-argon-mode="dark"] {
 +	--app-temp-status-ok: rgb(88, 168, 88);
 +	--app-temp-status-warn: rgb(235, 184, 64);
 +	--app-temp-status-crit: rgb(232, 106, 106);
 +	--app-temp-status-crit-text: #fff;
-+}
+ }
+-.temp-status-hot {
+-	background-color: var(--app-temp-status-hot-color) !important;
+-	color: var(--app-temp-status-font-color) !important;
 +@media (prefers-color-scheme: dark) {
 +	:root:not([data-argon-mode="light"]) {
 +		--app-temp-status-ok: rgb(88, 168, 88);
@@ -50,25 +51,10 @@ index 56bb2f8..a9ad96e 100644
 +		--app-temp-status-crit: rgb(232, 106, 106);
 +		--app-temp-status-crit-text: #fff;
 +	}
-+}
- .temp-status-hot {
- 	background-color: var(--app-temp-status-hot-color) !important;
- 	color: var(--app-temp-status-font-color) !important;
-@@ -60,8 +82,7 @@ document.head.append(E('style', {'type': 'text/css'},
- 	word-wrap: break-word;
- 	margin: 0px 4px 4px 0 !important;
- 	padding: 4px;
--	border: 1px solid;
--	border-color: transparent;
-+	border: 1px solid transparent;
- 	border-color: var(--app-temp-status-border-color);
- 	-webkit-border-radius: 4px;
- 	-moz-border-radius: 4px;
-@@ -79,21 +100,173 @@ document.head.append(E('style', {'type': 'text/css'},
- 	font-size: 95%;
  }
- 
-+/* card view: same structure as the Port status cards (.ifacebox) */
+-.temp-status-hot .td {
+-	color: var(--app-temp-status-font-color) !important;
++/* cards: same structure as the Port status cards (.ifacebox) */
 +/* every row is spread over the full width, a short last row ends up centered */
 +.temp-status-card-area {
 +	display: flex;
@@ -102,60 +88,106 @@ index 56bb2f8..a9ad96e 100644
 +.temp-status-card .temp-status-card-name {
 +	display: block;
 +	font-weight: bold;
-+}
+ }
+-.temp-status-hot td {
+-	color: var(--app-temp-status-font-color) !important;
 +.temp-status-card .temp-status-card-name-text {
 +	display: block;
 +	overflow: hidden;
 +	white-space: nowrap;
 +	text-overflow: ellipsis;
 +	pointer-events: none;
-+}
+ }
+-.temp-status-overheat {
+-	background-color: var(--app-temp-status-overheat-color) !important;
+-	color: var(--app-temp-status-font-color) !important;
 +/* same pointer as LuCI's own tooltip targets */
 +.temp-status-card [data-tooltip] {
 +	cursor: help;
-+}
+ }
+-.temp-status-overheat .td {
+-	color: var(--app-temp-status-font-color) !important;
 +
 +.temp-status-card .temp-status-hide-item {
 +	position: absolute;
 +	top: 50%;
 +	right: .25em;
 +	transform: translateY(-50%);
-+	margin: 0 !important;
++	margin: 0;
 +	padding: 0 .3em;
 +	border: 0;
 +	background: none;
++	cursor: pointer;
 +	font-size: 1.1em;
 +	font-weight: normal;
 +	line-height: 1;
 +	opacity: .45;
-+}
+ }
+-.temp-status-overheat td {
+-	color: var(--app-temp-status-font-color) !important;
 +.temp-status-card .temp-status-hide-item:hover {
 +	opacity: 1;
 +	color: var(--app-temp-status-crit);
-+}
-+
+ }
+ 
+-.temp-status-temp-area {
+-	width: 100%;
+-	padding: 0 0 1em 0;
 +.temp-status-card .temp-status-card-main {
 +	flex: 1 1 auto;
-+	display: flex;
+ 	display: flex;
+-	-webkit-align-items: flex-start;
+-	align-items: flex-start;
+-	-webkit-justify-content: left;
+-	justify-content: left;
+-	-webkit-flex-wrap: wrap;
+-	flex-wrap: wrap;
+-	-webkit-flex-direction: row;
+-	flex-direction: row;
 +	flex-direction: column;
 +	align-items: center;
 +	justify-content: center;
 +	gap: .25rem;
 +	padding: .4rem .375rem;
 +	line-height: 1;
-+}
+ }
+-.temp-status-list-item {
+-	display: inline-block;
+-	flex-grow: 0;
+-	-webkit-flex-grow 0;
+-	flex-shrink: 1;
+-	-webkit-flex-shrink 1;
+-	width: 29em;
+-	word-wrap: break-word;
+-	margin: 0px 4px 4px 0 !important;
+-	padding: 4px;
+-	border: 1px solid;
+-	border-color: transparent;
+-	border-color: var(--app-temp-status-border-color);
+-	-webkit-border-radius: 4px;
+-	-moz-border-radius: 4px;
+-	border-radius: 4px;
 +.temp-status-card-value {
 +	font-size: 11px;
 +	font-variant-numeric: tabular-nums;
 +	white-space: nowrap;
-+}
+ }
+-.temp-status-temp-value {
+-	display: inline-block;
+-	margin-left: 0.5em !important;
+-	width: 4em;
+-	text-align: left;
 +
 +/* thermometer icon, plays the role of the port icon in the Port status cards */
 +.temp-status-icon {
 +	display: block;
 +	width: 12px;
 +	height: 24px;
-+}
+ }
+-.temp-status-sensor-name {
+-	display: inline-block;
+-	padding-left: 1.5em;
+-	font-size: 95%;
 +.temp-status-icon .tube {
 +	fill: none;
 +	stroke: currentColor;
@@ -183,8 +215,8 @@ index 56bb2f8..a9ad96e 100644
 +	width: var(--temp-ratio, 0%);
 +	background: var(--temp-color, var(--app-temp-status-ok));
 +	transition: width .6s ease;
-+}
-+
+ }
+ 
 +.temp-status-card .temp-status-card-info {
 +	display: flex;
 +	flex-wrap: nowrap;
@@ -244,8 +276,29 @@ index 56bb2f8..a9ad96e 100644
  }
  .temp-status-button:hover {
  	opacity: 0.9;
-@@ -122,6 +295,45 @@ document.head.append(E('style', {'type': 'text/css'},
+@@ -101,27 +201,47 @@ document.head.append(E('style', {'type': 'text/css'},
+ .temp-status-button:active {
+ 	opacity: 1.0;
  }
+-.temp-status-hide-item {
+-	display: inline-block;
+-	cursor: pointer;
+-	margin: 0 0.5em 0 0 !important;
+-	padding: 1px 5px;
+-	border: 1px dotted;
+-	-webkit-border-radius: 4px;
+-	-moz-border-radius: 4px;
+-	border-radius: 4px;
+-	opacity: 0.6;
+-	background-color: rgba(100 100 100 / 0.2);
+-	font-weight: bold;
+-}
+-.temp-status-hide-item:hover {
+-	opacity: 0.9;
+-}
+-.temp-status-hide-item:active {
+-	opacity: 1.0;
+-}
  `));
  
 +/*
@@ -290,20 +343,23 @@ index 56bb2f8..a9ad96e 100644
  return baseclass.extend({
  	title          : _('Temperature'),
  
-@@ -145,9 +357,11 @@ return baseclass.extend({
+@@ -141,14 +261,10 @@ return baseclass.extend({
  
- 	tempArea       : E('div', { 'class': 'temp-status-temp-area' }),
+ 	hiddenNum      : E('span', {}),
  
+-	tempTable      : E('table', { 'class': 'table' }),
+-
+-	tempArea       : E('div', { 'class': 'temp-status-temp-area' }),
 +	tempCard       : E('div', { 'class': 'temp-status-card-area' }),
-+
+ 
  	tempView       : E('div', {}),
  
 -	viewType       : 'table',
-+	viewType       : 'card',
- 
+-
  	callSensors : rpc.declare({
  		object: 'luci.temp-status',
-@@ -170,6 +384,32 @@ return baseclass.extend({
+ 		method: 'getSensors',
+@@ -170,141 +286,46 @@ return baseclass.extend({
  		return (a.number > b.number) ? 1 : (a.number < b.number) ? -1 : 0;
  	},
  
@@ -336,31 +392,149 @@ index 56bb2f8..a9ad96e 100644
  	restoreSettingsFromLocalStorage() {
  		let hiddenItems = localStorage.getItem(`luci-app-${this.viewName}-hiddenItems`);
  		if(hiddenItems) {
-@@ -391,9 +631,131 @@ return baseclass.extend({
- 		return this.tempArea;
+ 			this.hiddenItems = new Set(hiddenItems.split(','));
+ 		};
+-		let view = localStorage.getItem(`luci-app-${this.viewName}-view`);
+-		if(view) {
+-			this.viewType = view;
+-		};
  	},
  
+ 	saveSettingsToLocalStorage() {
+ 		localStorage.setItem(
+ 			`luci-app-${this.viewName}-hiddenItems`, Array.from(this.hiddenItems).join(','));
+-		localStorage.setItem(
+-			`luci-app-${this.viewName}-view`, this.viewType);
+ 	},
+ 
+-	makeTempTableContent() {
+-		this.tempTable.innerHTML = '';
+-		this.tempTable.append(
+-				E('tr', { 'class': 'tr table-titles' }, [
+-					E('th', { 'class': 'th left', 'width': '33%' }, _('Sensor')),
+-					E('th', { 'class': 'th left' }, _('Temperature')),
+-					E('th', { 'class': 'th right', 'width': '1%' }, ' '),
+-				])
+-			);
+-
+-		if(this.sensorsData && this.tempData) {
+-			for(let [k, v] of Object.entries(this.sensorsData)) {
+-				v.sort(this.sortFunc);
+-
+-				for(let i of Object.values(v)) {
+-					let sensor = i.title || i.item;
+-
+-					if(i.sources === undefined) {
+-						continue;
+-					};
+-
+-					i.sources.sort(this.sortFunc);
+-
+-					for(let j of i.sources) {
+-						if(this.hiddenItems.has(j.path)) {
+-							continue;
+-						};
+-
+-						let temp = this.tempData[j.path];
+-						let name = (j.label !== undefined) ? sensor + " / " + j.label :
+-							(j.item !== undefined) ? sensor + " / " + j.item.replace(/_input$/, "") : sensor
+-
+-						if(temp !== undefined && temp !== null) {
+-							temp = this.formatTemp(temp);
+-						};
+-
+-						let tempHot       = NaN;
+-						let tempOverheat  = NaN;
+-						let tpoints       = j.tpoints;
+-						let tpointsString = '';
+-
+-						if(tpoints) {
+-							for(let i of Object.values(tpoints)) {
+-								let t = this.formatTemp(i.temp);
+-								tpointsString += `&#10;${i.type}: ${t} °C`;
+-
+-								if(i.type == 'max' || i.type == 'critical' || i.type == 'emergency') {
+-									if(!(tempOverheat <= t)) {
+-										tempOverheat = t;
+-									};
+-								}
+-								else if(i.type == 'hot') {
+-									tempHot = t;
+-								};
+-							};
+-						};
+-
+-						if(isNaN(tempHot) && isNaN(tempOverheat)) {
+-							tempHot      = this.tempHot;
+-							tempOverheat = this.tempOverheat;
+-						};
+-
+-						let rowStyle = (temp >= tempOverheat) ? ' temp-status-overheat':
+-							(temp >= tempHot) ? ' temp-status-hot' : '';
+-
+-						this.tempTable.append(
+-							E('tr', {
+-								'class'    : 'tr' + rowStyle,
+-								'data-path': j.path ,
+-							}, [
+-								E('td', {
+-										'class'     : 'td left',
+-										'data-title': _('Sensor')
+-									},
+-									(tpointsString.length > 0) ?
+-									`<span style="cursor:help; border-bottom:1px dotted" data-tooltip="${tpointsString}">${name}</span>` :
+-									name
+-								),
+-								E('td', {
+-										'class'     : 'td left',
+-										'data-title': _('Temperature')
+-									},
+-									(temp === undefined || temp === null) ? '-' : temp + ' °C'
+-								),
+-								E('td', {
+-										'class'     : 'td right',
+-										'data-title': _('Hide'),
+-										'title'     : _('Hide'),
+-									},
+-									E('span', {
+-										'class': 'temp-status-hide-item',
+-										'title': _('Hide'),
+-										'click': () => this.hideItem(j.path),
+-									}, '&#935;'),
+-								),
+-							])
+-						);
+-					};
+-				};
+-			};
+-		};
+-
+-		if(this.tempTable.childNodes.length == 1) {
+-			this.tempTable.append(
+-				E('tr', { 'class': 'tr placeholder' },
+-					E('td', { 'class': 'td' },
+-						E('em', {}, _('No temperature sensors available'))
+-					)
+-				)
+-			);
+-		};
+-
+-		return this.tempTable;
+-	},
+-
+-	makeTempAreaContent() {
+-		this.tempArea.innerHTML = '';
 +	makeTempCardContent() {
 +		this.tempCard.innerHTML = '';
-+
-+		for(let [k, v] of Object.entries(this.sensorsData)) {
-+			v.sort(this.sortFunc);
-+
-+			for(let i of Object.values(v)) {
-+				let sensor = i.title || i.item;
-+
-+				if(i.sources === undefined) {
-+					continue;
-+				};
-+
-+				i.sources.sort(this.sortFunc);
-+
-+				for(let j of i.sources) {
-+					if(this.hiddenItems.has(j.path)) {
-+						continue;
-+					};
-+
-+					let temp = this.tempData[j.path];
+ 
+ 		for(let [k, v] of Object.entries(this.sensorsData)) {
+ 			v.sort(this.sortFunc);
+@@ -324,8 +345,13 @@ return baseclass.extend({
+ 					};
+ 
+ 					let temp = this.tempData[j.path];
+-					let name = (j.label !== undefined) ? sensor + " / " + j.label :
+-						(j.item !== undefined) ? sensor + " / " + j.item.replace(/_input$/, "") : sensor
 +					let suffix = (j.label !== undefined) ? " / " + j.label :
 +						(j.item !== undefined) ? " / " + j.item.replace(/_input$/, "") : "";
 +					let name = sensor + suffix;
@@ -368,42 +542,57 @@ index 56bb2f8..a9ad96e 100644
 +					let genericSuffix = (j.label === undefined && /^temp[0-9]+_input$/.test(j.item || '') &&
 +						i.sources.length === 1);
 +					let shortName = this.shortSensorName(sensor) + (genericSuffix ? '' : suffix);
-+
-+					if(temp !== undefined && temp !== null) {
-+						temp = this.formatTemp(temp);
-+					};
-+
-+					let tempHot       = NaN;
-+					let tempOverheat  = NaN;
+ 
+ 					if(temp !== undefined && temp !== null) {
+ 						temp = this.formatTemp(temp);
+@@ -333,17 +359,22 @@ return baseclass.extend({
+ 
+ 					let tempHot       = NaN;
+ 					let tempOverheat  = NaN;
 +					let overType      = null;
-+					let tpoints       = j.tpoints;
+ 					let tpoints       = j.tpoints;
+-					let tpointsString = '';
 +					let tpointsArray  = [];
-+
-+					if(tpoints) {
-+						for(let i of Object.values(tpoints)) {
-+							let t = this.formatTemp(i.temp);
+ 
+ 					if(tpoints) {
+ 						for(let i of Object.values(tpoints)) {
+ 							let t = this.formatTemp(i.temp);
+-							tpointsString += `&#10;${i.type}: ${t} °C`;
 +							if(t <= 0 || t > 200) {
 +								continue;
 +							};
 +							tpointsArray.push(`${i.type}: ${t} °C`);
-+
-+							if(i.type == 'max' || i.type == 'critical' || i.type == 'emergency') {
-+								if(!(tempOverheat <= t)) {
-+									tempOverheat = t;
+ 
+ 							if(i.type == 'max' || i.type == 'critical' || i.type == 'emergency') {
+ 								if(!(tempOverheat <= t)) {
+ 									tempOverheat = t;
 +									overType     = i.type;
-+								};
-+							}
-+							else if(i.type == 'hot') {
-+								tempHot = t;
-+							};
-+						};
-+					};
-+
-+					if(isNaN(tempHot) && isNaN(tempOverheat)) {
-+						tempHot      = this.tempHot;
-+						tempOverheat = this.tempOverheat;
-+					};
-+
+ 								};
+ 							}
+ 							else if(i.type == 'hot') {
+@@ -357,43 +388,65 @@ return baseclass.extend({
+ 						tempOverheat = this.tempOverheat;
+ 					};
+ 
+-					let itemStyle = (temp >= tempOverheat) ? ' temp-status-overheat':
+-						(temp >= tempHot) ? ' temp-status-hot' : '';
+-
+-					this.tempArea.append(
+-						E('div', { 'class': 'temp-status-list-item' + itemStyle }, [
+-							E('span', {
+-								'class': 'temp-status-hide-item',
+-								'title': _('Hide'),
+-								'click': () => this.hideItem(j.path),
+-							}, '&#935;'),
+-							E('span', {
+-								'class': 'temp-status-temp-value',
+-							}, (temp === undefined || temp === null) ? '-' : temp + ' °C'),
+-							E('span', {
+-								'class': 'temp-status-sensor-name'
+-							}, (tpointsString.length > 0) ?
+-								`<span style="cursor:help; border-bottom:1px dotted" data-tooltip="${tpointsString}">${name}</span>` :
+-								name
+-							),
 +					let hasTemp = (temp !== undefined && temp !== null);
 +					let state   = (temp >= tempOverheat) ? ' temp-status-card-overheat' :
 +						(temp >= tempHot) ? ' temp-status-card-hot' : '';
@@ -445,40 +634,53 @@ index 56bb2f8..a9ad96e 100644
 +								E('span', { 'class': 'temp-status-info-label' }, this.limitLabels[limitType] || limitType),
 +								E('span', { 'class': 'temp-status-info-value' }, `${tempOverheat} °C`),
 +							]),
-+						])
-+					);
-+				};
-+			};
-+		};
-+
+ 						])
+ 					);
+ 				};
+ 			};
+ 		};
+ 
+-		if(this.tempArea.childNodes.length == 0) {
+-			this.tempArea.append(
 +		if(this.tempCard.childNodes.length == 0) {
 +			this.tempCard.append(
-+				E('em', {}, _('No temperature sensors available'))
-+			);
-+		};
-+
+ 				E('em', {}, _('No temperature sensors available'))
+ 			);
+ 		};
+ 
+-		return this.tempArea;
 +		return this.tempCard;
-+	},
-+
+ 	},
+ 
  	makeViewContent() {
  		this.tempView.innerHTML = '';
 -		this.tempView.append((this.viewType == 'list') ? this.makeTempAreaContent() : this.makeTempTableContent());
-+		this.tempView.append(
-+			(this.viewType == 'card') ? this.makeTempCardContent() :
-+			(this.viewType == 'list') ? this.makeTempAreaContent() : this.makeTempTableContent());
++		this.tempView.append(this.makeTempCardContent());
  		this.hiddenNum.textContent = this.hiddenItems.size;
  		let unhide = document.getElementById('temp-status-unhide-all');
  		if(unhide) {
-@@ -415,7 +777,9 @@ return baseclass.extend({
- 
- 	switchView() {
- 		this.tempView.innerHTML = '';
--		this.viewType = (this.viewType == 'list') ? 'table' : 'list'
-+		// table -> list -> card -> table
-+		let views = [ 'table', 'list', 'card' ];
-+		this.viewType = views[(views.indexOf(this.viewType) + 1) % views.length];
- 		this.saveSettingsToLocalStorage();
+@@ -413,13 +466,6 @@ return baseclass.extend({
  		this.makeViewContent();
  	},
--- 
-2.43.0
+ 
+-	switchView() {
+-		this.tempView.innerHTML = '';
+-		this.viewType = (this.viewType == 'list') ? 'table' : 'list'
+-		this.saveSettingsToLocalStorage();
+-		this.makeViewContent();
+-	},
+-
+ 	load() {
+ 		this.restoreSettingsFromLocalStorage();
+ 		if(this.sensorsData) {
+@@ -448,10 +494,6 @@ return baseclass.extend({
+ 
+ 		return E('div', { 'class': 'cbi-section' }, [
+ 			E('div', { 'id': 'temp-status-buttons-wrapper' }, [
+-				E('span', {
+-					'class': 'temp-status-button',
+-					'click': () => this.switchView(),
+-				}, _('Switch view')),
+ 				E('span', {
+ 					'id'   : 'temp-status-unhide-all',
+ 					'class': 'temp-status-button',

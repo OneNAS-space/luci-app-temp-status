@@ -10,21 +10,17 @@ Temperature sensors data for the LuCI status page (OpenWrt webUI): a block on **
 <sub>Card view, Bootstrap theme.</sub>
 
 ### Overview of changes
-- New **card** view for the Temperature block on the overview page, and it is now the default view
+- The Temperature block on the overview page shows the sensors as cards; the upstream table and list views and the **Switch view** button are removed
 - Cards reuse the theme's own `.ifacebox` classes, so they look like the Port status cards and follow the active theme (light and dark)
-- **Switch view** cycles through `table` → `list` → `card`; the table and list views are exactly the upstream ones
 - A card shows the sensor name (without the `_thermal` suffix), a thermometer icon, the temperature, a gauge bar and the limit temperature in the bottom row (`CRIT`, `MAX` or `EMERG`)
 - The gauge is filled in proportion to that limit and turns yellow (hot) or red (overheat); the colors follow the Port status zone colors (slightly brighter in the dark theme)
 - Long names are cut off with an ellipsis instead of wrapping; hover the name to see the full sensor name
 - Hover the bottom row to see all trip points of the sensor (`critical`, `passive`, ...)
 - Cards are narrow (about 104 px), spread over the full page width, and a short last row is centered
 - The × on a card hides the sensor, **Show hidden sensors** brings them back (same as upstream)
-- Spacing of the **Switch view** button bar tightened and aligned with the section title
+- The **Show hidden sensors** button is aligned with the section title
 
 ### Screenshots of the original views
-![](screenshots/01.jpg)
-<sub>Table view (upstream).</sub>
-
 ![](screenshots/02.jpg)
 <sub>Realtime Graphs → Temperature (upstream).</sub>
 
